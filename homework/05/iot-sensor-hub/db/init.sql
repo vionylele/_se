@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS sensor_readings (
     device_id   VARCHAR(64)      NOT NULL,
     temperature REAL             NOT NULL CHECK (temperature BETWEEN -50 AND 150),
     humidity    REAL             NOT NULL CHECK (humidity    BETWEEN 0 AND 100),
-    battery     REAL             NOT NULL CHECK (battery     BETWEEN 0 AND 100),
+    battery     REAL                     CHECK (battery     BETWEEN 0 AND 100),  -- NULL = sensor tanpa baterai (mis. Arduino via USB)
     recorded_at TIMESTAMPTZ      NOT NULL DEFAULT now()
 );
 

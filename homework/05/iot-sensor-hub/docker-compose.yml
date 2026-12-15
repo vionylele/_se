@@ -71,6 +71,9 @@ services:
   # IoT simulator - virtual devices, no hardware required
   # --------------------------------------------------------------------------
   simulator:
+    # Opt-in: hanya jalan dengan `docker compose --profile simulator up`.
+    # Mode Arduino memakai ./bridge (berjalan di komputer, bukan di Docker).
+    profiles: ["simulator"]
     build:
       context: ./simulator
     image: iot-sensor-hub/simulator:1.0

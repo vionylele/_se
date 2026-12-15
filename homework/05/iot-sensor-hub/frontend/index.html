@@ -14,7 +14,7 @@
     <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
       <div>
         <h1 class="text-lg font-semibold">IoT Sensor Monitoring Hub</h1>
-        <p class="text-xs text-slate-400">Simulated telemetry &middot; stored in PostgreSQL &middot; served through Nginx</p>
+        <p class="text-xs text-slate-400">Sensor telemetry &middot; stored in PostgreSQL &middot; served through Nginx</p>
       </div>
       <div class="flex flex-wrap items-center gap-4 text-sm">
         <span class="flex items-center gap-2" aria-live="polite">
@@ -46,7 +46,7 @@
       <h2 id="devices-heading" class="mb-3 text-sm font-medium uppercase tracking-wide text-slate-400">Devices</h2>
       <div id="cards" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"></div>
       <p id="empty" class="rounded-xl border border-dashed border-slate-700 p-8 text-center text-slate-400">
-        Waiting for the first readings&hellip; make sure the <code class="text-slate-200">simulator</code> container is running.
+        Waiting for the first readings&hellip; make sure the Arduino is plugged in and <code class="text-slate-200">bridge</code> (<code class="text-slate-200">npm start</code>) is running.
       </p>
     </section>
 
@@ -171,10 +171,12 @@
     }
 
     function updateCard(card, reading, ageSeconds) {
-      const battery = Number(reading.battery);
+      const hasBattery = reading.battery !== null && reading.battery !== undefined;
+      const battery = hasBattery ? Number(reading.battery) : 0;
       card.temp.textContent = Number(reading.temperature).toFixed(1);
       card.hum.textContent = Number(reading.humidity).toFixed(1) + ' %';
-      card.battText.textContent = battery.toFixed(0) + ' %';
+      card.battText.textContent = hasBattery ? battery.toFixed(0) + ' %' : 'USB powered';
+      card.battBar.parentElement.hidden = !hasBattery;
       card.battBar.style.width = Math.max(0, Math.min(100, battery)) + '%';
       card.battBar.className = 'h-full rounded-full transition-all duration-500 ' +
         (battery > 50 ? 'bg-emerald-400' : battery > 20 ? 'bg-amber-400' : 'bg-red-500');
@@ -320,7 +322,7 @@
       env.update('none');
 
       battery.data.labels = labels;
-      battery.data.datasets[0].data = readings.map((r) => Number(r.battery));
+      battery.data.datasets[0].data = readings.map((r) => (r.battery === null || r.battery === undefined ? null : Number(r.battery)));
       battery.update('none');
     }
 

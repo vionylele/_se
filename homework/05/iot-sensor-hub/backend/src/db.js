@@ -40,4 +40,12 @@ async function waitForDb(retries = 30, delayMs = 2000) {
   throw new Error('database did not become ready in time');
 }
 
-module.exports = { pool, waitForDb };
+/**
+ * Idempotent migration: battery became optional (Arduino + DHT11 has no battery).
+ * init.sql only runs on a brand-new volume, so existing databases are upgraded here.
+ */
+async function ensureSchema() {
+  await pool.query('ALTER TABLE sensor_readings ALTER COLUMN battery DROP NOT NULL');
+}
+
+module.exports = { pool, waitForDb, ensureSchema };

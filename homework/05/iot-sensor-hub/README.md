@@ -6,6 +6,8 @@
 
 A lightweight microservices project that simulates virtual IoT devices streaming telemetry (temperature, humidity, battery) into PostgreSQL and shows it live on a web dashboard. It runs entirely in Docker Compose and **needs no physical hardware**.
 
+> **Mode hardware (Arduino Uno + DHT11):** lihat [`docs/ARDUINO-DHT11.md`](docs/ARDUINO-DHT11.md). Simulator kini opt-in (`docker compose --profile simulator up`); data nyata datang dari `bridge/`.
+
 ---
 
 ## Table of contents

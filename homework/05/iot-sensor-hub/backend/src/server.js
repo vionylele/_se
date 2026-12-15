@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { pool, waitForDb } = require('./db');
+const { pool, waitForDb, ensureSchema } = require('./db');
 
 const PORT = Number(process.env.PORT || 3000);
 const RETENTION_HOURS = Number(process.env.RETENTION_HOURS || 24);
@@ -35,7 +35,9 @@ function validateReading(body) {
   }
   if (!isNumberInRange(temperature, -50, 150)) errors.push('temperature must be a number between -50 and 150');
   if (!isNumberInRange(humidity, 0, 100)) errors.push('humidity must be a number between 0 and 100');
-  if (!isNumberInRange(battery, 0, 100)) errors.push('battery must be a number between 0 and 100');
+  // battery is optional: sensors powered over USB/mains (e.g. Arduino + DHT11) have none.
+  const hasBattery = battery !== undefined && battery !== null;
+  if (hasBattery && !isNumberInRange(battery, 0, 100)) errors.push('battery must be a number between 0 and 100');
 
   let recordedAtDate = null;
   if (recordedAt !== undefined && recordedAt !== null) {
@@ -51,7 +53,7 @@ function validateReading(body) {
       deviceId,
       temperature,
       humidity,
-      battery,
+      battery: hasBattery ? battery : null,
       recordedAt: recordedAtDate ? recordedAtDate.toISOString() : null,
     },
   };
@@ -159,6 +161,7 @@ async function pruneOldReadings() {
 
 async function main() {
   await waitForDb();
+  await ensureSchema();
   log('info', 'database connection established');
 
   const server = app.listen(PORT, '0.0.0.0', () => log('info', 'backend listening', { port: PORT }));
