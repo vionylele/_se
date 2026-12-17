@@ -14,7 +14,7 @@
     <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
       <div>
         <h1 class="text-lg font-semibold">IoT Sensor Monitoring Hub</h1>
-        <p class="text-xs text-slate-400">Sensor telemetry &middot; stored in PostgreSQL &middot; served through Nginx</p>
+        <p id="subtitle" class="text-xs text-slate-400">Arduino Uno + DHT11 &middot; live temperature &amp; humidity</p>
       </div>
       <div class="flex flex-wrap items-center gap-4 text-sm">
         <span class="flex items-center gap-2" aria-live="polite">
@@ -40,8 +40,9 @@
   </div>
 
   <div id="demo-banner" hidden class="border-b border-amber-800 bg-amber-950/50 px-4 py-2 text-center text-sm text-amber-200">
-    <strong>Demo mode</strong> &ndash; readings are simulated in your browser. GitHub Pages hosts static files only, so the
-    Node.js/PostgreSQL backend is not running. Run <code class="text-amber-100">docker compose up --build</code> for the full stack.
+    <strong>Demo mode</strong> &ndash; no live data source is configured, so these readings are simulated in your browser.
+    Set <code class="text-amber-100">firebaseUrl</code> in <code class="text-amber-100">config.js</code> to show the real Arduino,
+    or run <code class="text-amber-100">docker compose up --build</code> for the full stack.
   </div>
 
   <main class="mx-auto max-w-6xl space-y-6 px-4 py-6">
@@ -69,11 +70,11 @@
       </p>
 
       <div class="grid gap-4 lg:grid-cols-3">
-        <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4 lg:col-span-2">
+        <div id="panel-env" class="rounded-2xl border border-slate-800 bg-slate-900 p-4 lg:col-span-2">
           <h3 class="mb-2 text-sm font-medium text-slate-300">Temperature &amp; humidity</h3>
           <div class="relative h-72"><canvas id="chart-env" aria-label="Temperature and humidity history" role="img"></canvas></div>
         </div>
-        <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+        <div id="panel-battery" class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
           <h3 class="mb-2 text-sm font-medium text-slate-300">Battery</h3>
           <div class="relative h-72"><canvas id="chart-battery" aria-label="Battery history" role="img"></canvas></div>
         </div>
@@ -83,6 +84,7 @@
 
   <footer class="mx-auto max-w-6xl px-4 pb-8 text-xs text-slate-500">
     Cards refresh every 2 s, charts every 5 s. A device is marked <em>stale</em> when its newest reading is older than 15 s.
+    <span id="sensor-note">The DHT11 reports whole degrees (&plusmn;2&nbsp;&deg;C) and humidity within &plusmn;5&nbsp;%.</span>
   </footer>
 
   <script src="config.js"></script>
@@ -91,6 +93,22 @@
     'use strict';
 
     const API = '/api/sensors';
+    const DEVICE_LABELS = { 'arduino-dht11': 'Arduino Uno + DHT11' };
+    const deviceLabel = (id) => DEVICE_LABELS[id] || id;
+    const MODE_TEXT = {
+      api: {
+        subtitle: 'Arduino Uno + DHT11 \u00b7 stored in PostgreSQL \u00b7 served through Nginx',
+        empty: 'Waiting for the first reading from the Arduino\u2026 check that the USB cable is connected and the bridge is running.',
+      },
+      firebase: {
+        subtitle: 'Arduino Uno + DHT11 \u00b7 live via Firebase Realtime Database',
+        empty: 'Waiting for data from Firebase\u2026 the computer running Docker and the Arduino bridge must be switched on.',
+      },
+      demo: {
+        subtitle: 'Demo mode \u00b7 simulated sensors',
+        empty: 'Generating demo readings\u2026',
+      },
+    };
     const FIREBASE_URL = String((window.IOT_CONFIG && window.IOT_CONFIG.firebaseUrl) || '').replace(/\/$/, '');
     const LATEST_MS = 2000;
     const HISTORY_MS = 5000;
@@ -135,7 +153,10 @@
       root.addEventListener('click', () => selectDevice(id));
 
       const head = el('div', 'flex items-start justify-between gap-2');
-      head.append(el('p', 'truncate text-sm font-semibold', id));
+      const title = el('div', 'min-w-0');
+      title.append(el('p', 'truncate text-sm font-semibold', deviceLabel(id)));
+      if (deviceLabel(id) !== id) title.append(el('p', 'truncate text-xs text-slate-500', id));
+      head.append(title);
       const badge = el('span', 'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium', '');
       head.append(badge);
 
@@ -195,7 +216,7 @@
 
     function selectDevice(id) {
       state.selected = id;
-      $('chart-title').textContent = id;
+      $('chart-title').textContent = deviceLabel(id);
       for (const [deviceId, card] of state.cards) {
         const active = deviceId === id;
         card.root.setAttribute('aria-pressed', String(active));
@@ -323,6 +344,12 @@
     function updateCharts(readings) {
       const labels = readings.map((r) => new Date(r.recorded_at).toLocaleTimeString([], { hour12: false }));
       const { env, battery } = state.charts;
+
+      // USB-powered sensors (Arduino + DHT11) have no battery: hide that panel, widen the main chart.
+      const hasBattery = readings.some((r) => r.battery !== null && r.battery !== undefined);
+      $('panel-battery').hidden = !hasBattery;
+      $('panel-env').classList.toggle('lg:col-span-2', hasBattery);
+      $('panel-env').classList.toggle('lg:col-span-3', !hasBattery);
 
       env.data.labels = labels;
       env.data.datasets[0].data = readings.map((r) => Number(r.temperature));
@@ -513,6 +540,10 @@
       state.firebase = mode === 'firebase';
       if (state.demo) startDemo();
       if (state.firebase) $('firebase-banner').hidden = false;
+      const text = MODE_TEXT[mode];
+      $('subtitle').textContent = text.subtitle;
+      $('empty').textContent = text.empty;
+      $('sensor-note').hidden = state.demo;
       initCharts();
       refreshLatest();
       setInterval(() => { if (!document.hidden) refreshLatest(); }, LATEST_MS);
