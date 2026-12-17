@@ -6,7 +6,9 @@
 
 A lightweight microservices project that simulates virtual IoT devices streaming telemetry (temperature, humidity, battery) into PostgreSQL and shows it live on a web dashboard. It runs entirely in Docker Compose and **needs no physical hardware**.
 
-> **Mode hardware (Arduino Uno + DHT11):** lihat [`docs/ARDUINO-DHT11.md`](docs/ARDUINO-DHT11.md). Simulator kini opt-in (`docker compose --profile simulator up`); data nyata datang dari `bridge/`.
+> **Mode hardware (Arduino Uno + DHT11):** lihat [`docs/ARDUINO-DHT11.md`](docs/ARDUINO-DHT11.md). Seluruh sistem berjalan di Docker; data nyata masuk lewat service `arduino-bridge` (`docker compose --profile arduino up --build -d`). Simulator kini opt-in (`--profile simulator`).
+>
+> **Data live di GitHub Pages:** lihat [`docs/FIREBASE.md`](docs/FIREBASE.md) (mirror opsional Docker -> Firebase).
 
 ---
 

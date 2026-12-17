@@ -12,7 +12,7 @@
  *   - "DHT sensor library"  oleh Adafruit
  *   - "Adafruit Unified Sensor" oleh Adafruit (diminta otomatis, pilih Install all)
  *
- * Wiring:  DHT11 VCC -> 5V |n DHT11 DATA -> pin D2 | DHT11 GND -> GND
+ * Wiring:  DHT11 VCC -> 5V | DHT11 DATA -> pin D2 | DHT11 GND -> GND
  */
 
 #include <DHT.h>

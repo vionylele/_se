@@ -2,6 +2,7 @@
 
 const express = require('express');
 const { pool, waitForDb, ensureSchema } = require('./db');
+const firebase = require('./firebase');
 
 const PORT = Number(process.env.PORT || 3000);
 const RETENTION_HOURS = Number(process.env.RETENTION_HOURS || 24);
@@ -86,6 +87,7 @@ app.post('/api/sensors/data', asyncHandler(async (req, res) => {
      RETURNING id, device_id, temperature, humidity, battery, recorded_at`,
     [value.deviceId, value.temperature, value.humidity, value.battery, value.recordedAt]
   );
+  firebase.mirror(rows[0], log); // optional copy for the GitHub Pages dashboard
   return res.status(201).json(rows[0]);
 }));
 
@@ -162,6 +164,7 @@ async function pruneOldReadings() {
 async function main() {
   await waitForDb();
   await ensureSchema();
+  firebase.init(log);
   log('info', 'database connection established');
 
   const server = app.listen(PORT, '0.0.0.0', () => log('info', 'backend listening', { port: PORT }));

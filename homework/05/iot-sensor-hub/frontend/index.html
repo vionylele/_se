@@ -34,6 +34,11 @@
     </div>
   </header>
 
+  <div id="firebase-banner" hidden class="border-b border-sky-800 bg-sky-950/50 px-4 py-2 text-center text-sm text-sky-200">
+    <strong>Live via Firebase</strong> &ndash; this page is static (GitHub Pages). Readings come from the Arduino + DHT11
+    connected to the Docker stack, which mirrors them to Firebase Realtime Database every few seconds.
+  </div>
+
   <div id="demo-banner" hidden class="border-b border-amber-800 bg-amber-950/50 px-4 py-2 text-center text-sm text-amber-200">
     <strong>Demo mode</strong> &ndash; readings are simulated in your browser. GitHub Pages hosts static files only, so the
     Node.js/PostgreSQL backend is not running. Run <code class="text-amber-100">docker compose up --build</code> for the full stack.
@@ -80,18 +85,20 @@
     Cards refresh every 2 s, charts every 5 s. A device is marked <em>stale</em> when its newest reading is older than 15 s.
   </footer>
 
+  <script src="config.js"></script>
   <script>
   (() => {
     'use strict';
 
     const API = '/api/sensors';
+    const FIREBASE_URL = String((window.IOT_CONFIG && window.IOT_CONFIG.firebaseUrl) || '').replace(/\/$/, '');
     const LATEST_MS = 2000;
     const HISTORY_MS = 5000;
     const STALE_AFTER_S = 15;
     const REQUEST_TIMEOUT_MS = 4000;
 
     const $ = (id) => document.getElementById(id);
-    const state = { cards: new Map(), selected: null, minutes: 15, charts: null, demo: false };
+    const state = { cards: new Map(), selected: null, minutes: 15, charts: null, demo: false, firebase: false };
 
     /** Create an element; text is always set via textContent (never innerHTML). */
     function el(tag, className, text) {
@@ -103,6 +110,7 @@
 
     async function getJson(path) {
       if (state.demo) return demoApi(path);
+      if (state.firebase) return firebaseApi(path);
       const res = await fetch(path, {
         headers: { Accept: 'application/json' },
         cache: 'no-store',
@@ -114,7 +122,7 @@
 
     function setConnection(ok) {
       $('conn-dot').className = 'h-2.5 w-2.5 rounded-full ' + (ok ? 'bg-emerald-400 animate-pulse' : 'bg-red-500');
-      $('conn-text').textContent = ok ? (state.demo ? 'Live (demo)' : 'Live') : 'API unreachable';
+      $('conn-text').textContent = ok ? (state.demo ? 'Live (demo)' : state.firebase ? 'Live (Firebase)' : 'Live') : (state.firebase ? 'Firebase unreachable' : 'API unreachable');
     }
 
     // ------------------------------------------------------------- cards
@@ -409,6 +417,40 @@
       $('demo-banner').hidden = false;
     }
 
+    // -------------------------------- Firebase mode (static hosting, real data)
+
+    async function fbGet(path) {
+      const res = await fetch(FIREBASE_URL + path, { cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }
+
+    /** Same response shapes as the real API, built from the Firebase mirror (see docs/FIREBASE.md). */
+    async function firebaseApi(path) {
+      const [route, query = ''] = path.split('?');
+      const params = new URLSearchParams(query);
+
+      if (route === API + '/latest') {
+        const readings = Object.values((await fbGet('/latest.json')) || {});
+        // No backend clock here, so age is measured against this browser's clock.
+        return { server_time: new Date().toISOString(), count: readings.length, readings };
+      }
+
+      if (route.startsWith(API + '/history/')) {
+        const id = decodeURIComponent(route.slice((API + '/history/').length));
+        const limit = Math.min(Math.max(parseInt(params.get('limit'), 10) || 100, 1), 1000);
+        const minutes = parseInt(params.get('minutes'), 10);
+        const q = new URLSearchParams({ orderBy: '"$key"', limitToLast: String(limit) });
+        if (Number.isFinite(minutes)) q.set('startAt', JSON.stringify(String(Date.now() - minutes * 60 * 1000)));
+        const data = (await fbGet('/history/' + encodeURIComponent(id) + '.json?' + q)) || {};
+        const readings = Object.keys(data).sort((a, b) => Number(a) - Number(b))
+          .map((key) => ({ id: Number(key), ...data[key], battery: data[key].battery ?? null }));
+        return { device_id: id, count: readings.length, readings };
+      }
+
+      throw new Error('HTTP 404');
+    }
+
     /** Same response shapes as the real API (see README section 5). */
     function demoApi(path) {
       const [route, query = ''] = path.split('?');
@@ -454,11 +496,23 @@
       }
     }
 
+    /** 'api' (Docker stack), 'firebase' (static host with a configured mirror) or 'demo'. */
+    async function detectMode() {
+      const params = new URLSearchParams(location.search);
+      if (params.get('source') === 'firebase' && FIREBASE_URL) return 'firebase';
+      const demo = await detectDemo();
+      if (demo && FIREBASE_URL && params.get('demo') !== '1') return 'firebase';
+      return demo ? 'demo' : 'api';
+    }
+
     // -------------------------------------------------------------- start
 
     (async () => {
-      state.demo = await detectDemo();
+      const mode = await detectMode();
+      state.demo = mode === 'demo';
+      state.firebase = mode === 'firebase';
       if (state.demo) startDemo();
+      if (state.firebase) $('firebase-banner').hidden = false;
       initCharts();
       refreshLatest();
       setInterval(() => { if (!document.hidden) refreshLatest(); }, LATEST_MS);

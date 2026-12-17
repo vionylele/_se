@@ -3,3 +3,7 @@ node_modules/
 npm-debug.log*
 *.log
 .DS_Store
+
+# Firebase service-account key (admin access - never commit)
+secrets/*
+!secrets/.gitkeep

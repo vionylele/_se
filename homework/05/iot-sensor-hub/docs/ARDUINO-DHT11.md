@@ -1,24 +1,16 @@
-# Panduan Arduino Uno + DHT11
+# Panduan Arduino Uno + DHT11 (Docker)
 
-Alur data:
+Semua komponen berjalan di Docker: PostgreSQL, backend, Nginx + dashboard, dan `arduino-bridge`.
 
 ```
-DHT11 --kabel--> Arduino Uno --USB (serial)--> bridge (Node.js, di komputer)
-      --HTTP--> Nginx :80 --> Backend --> PostgreSQL --> Dashboard
+DHT11 -> Arduino Uno --USB--> [arduino-bridge] --HTTP--> [backend] --> [PostgreSQL]
+                                                            ^
+                                      Browser <-- [nginx: dashboard + /api]
 ```
 
-Arduino Uno tidak punya WiFi, jadi data dikirim lewat kabel USB ke komputer. Script
-`bridge/bridge.js` membaca data serial lalu mengirimkannya ke backend.
+## 1. Rangkaian (Arduino belum tersambung USB)
 
-## Kebutuhan
-
-- Arduino Uno + kabel USB, sensor DHT11 (modul 3 pin atau sensor 4 pin), 3 kabel jumper
-- Arduino IDE 2.x
-- Docker Desktop + Node.js 20 atau lebih baru di komputer
-
-## 1. Rangkaian
-
-**Modul DHT11 (3 pin, sudah ada resistor)** - cek tulisan kecil di PCB, urutan pin bisa berbeda:
+Modul DHT11 3 pin (cek label di PCB, urutan bisa berbeda):
 
 | DHT11 | Arduino Uno |
 |-------|-------------|
@@ -26,73 +18,50 @@ Arduino Uno tidak punya WiFi, jadi data dikirim lewat kabel USB ke komputer. Scr
 | `DATA` / `S` / `OUT` | `D2` |
 | `GND` / `-` | `GND` |
 
-**Sensor DHT11 telanjang (4 pin)**, lihat dari depan (sisi berlubang), pin 1 di kiri:
+Sensor 4 pin tanpa PCB: pin 1 = VCC (5V), pin 2 = DATA (D2, plus resistor 10 kOhm ke 5V), pin 3 kosong, pin 4 = GND.
 
-| Pin | Fungsi | Arduino Uno |
-|-----|--------|-------------|
-| 1 | VCC | `5V` |
-| 2 | DATA | `D2` + resistor 10 kOhm ke `5V` |
-| 3 | tidak dipakai | - |
-| 4 | GND | `GND` |
+## 2. Upload sketch (sekali saja)
 
-Rangkai saat Arduino belum tersambung ke USB.
+1. Arduino IDE: **Sketch > Include Library > Manage Libraries**, install **DHT sensor library** (Adafruit), pilih **Install all** untuk dependensinya.
+2. Buka `arduino/dht11_sensor/dht11_sensor.ino`, pilih **Board: Arduino Uno** dan port yang benar, klik **Upload**.
+3. Buka Serial Monitor (9600 baud): harus muncul `{"temperature":27.0,"humidity":65.0}` tiap 2 detik. **Tutup Serial Monitor setelahnya.**
 
-## 2. Upload sketch ke Arduino
+## 3. Jalankan dengan Docker
 
-1. Buka Arduino IDE, menu **Sketch > Include Library > Manage Libraries**.
-2. Cari dan install **DHT sensor library** (Adafruit). Jika muncul dialog dependensi, pilih **Install all** (Adafruit Unified Sensor).
-3. Buka `arduino/dht11_sensor/dht11_sensor.ino`.
-4. **Tools > Board > Arduino AVR Boards > Arduino Uno**.
-5. **Tools > Port**, pilih port Arduino (Windows `COM3`, Linux `/dev/ttyACM0`, macOS `/dev/cu.usbmodem...`).
-6. Klik **Upload**.
-7. Buka **Serial Monitor** (baud **9600**). Harus muncul baris seperti `{"temperature":27.0,"humidity":65.0}` tiap 2 detik.
-8. **Tutup Serial Monitor** sebelum lanjut. Satu port serial hanya bisa dipakai satu program.
-
-## 3. Jalankan backend dan dashboard
+### A. Linux / Raspberry Pi (semua di Docker)
 
 ```bash
-cp .env.example .env          # sekali saja, opsional
-docker compose up --build -d
+cp .env.example .env        # sesuaikan ARDUINO_DEVICE bila perlu
+ls /dev/ttyACM* /dev/ttyUSB* 2>/dev/null     # cari port Arduino
+docker compose --profile arduino up --build -d
+docker compose logs -f arduino-bridge        # harus ada "terhubung ke Arduino" lalu "data terkirim"
 ```
 
-Simulator tidak lagi ikut berjalan. Untuk menjalankannya kembali: `docker compose --profile simulator up -d`.
-Database lama otomatis dimigrasi (kolom `battery` menjadi opsional), data tidak hilang.
+Buka http://localhost. Kartu `arduino-dht11` muncul dengan suhu dan kelembapan.
 
-## 4. Jalankan bridge
+- Arduino sebagai `/dev/ttyUSB0` (klon CH340): set `ARDUINO_DEVICE=/dev/ttyUSB0` di `.env`.
+- Arduino dicabut lalu dipasang lagi: `docker compose restart arduino-bridge`.
+- `Permission denied`: grup `dialout` di host harus ber-gid sama dengan pemilik device (`ls -l /dev/ttyACM0`). Jika grupnya bukan `dialout` (mis. `uucp` di Arch), ganti nilai `group_add` di `docker-compose.yml` dengan gid-nya.
+
+### B. Windows / macOS (Docker Desktop)
+
+Docker Desktop tidak dapat meneruskan perangkat USB ke container, jadi hanya pembacaan serial yang berjalan di luar Docker. Database, backend, dan dashboard tetap di Docker:
 
 ```bash
-cd bridge
-npm install
-npm start
+docker compose up --build -d            # tanpa --profile arduino
+cd bridge && npm install
+SERIAL_PORT=COM3 npm start              # Windows PowerShell: $env:SERIAL_PORT="COM3"; npm start
 ```
 
-Jika Arduino tidak terdeteksi otomatis:
-
-```bash
-npm run ports                                   # lihat daftar port
-SERIAL_PORT=/dev/ttyACM0 npm start              # Linux / macOS
-$env:SERIAL_PORT="COM3"; npm start              # Windows PowerShell
-```
-
-Variabel lain: `API_URL` (default `http://localhost`, ubah jika `HTTP_PORT` bukan 80, mis. `http://localhost:8080`),
-`DEVICE_ID` (default `arduino-dht11`), `BAUD_RATE` (default `9600`).
-
-Log yang benar: `terhubung ke Arduino`, lalu `data terkirim` tiap 2 detik.
-
-## 5. Lihat dashboard
-
-Buka <http://localhost>. Kartu `arduino-dht11` menampilkan suhu dan kelembapan, kolom baterai
-menjadi "USB powered". Jika masih ada kartu `sensor-*` lama berstatus *Stale* dari simulator,
-hapus dengan `docker compose down -v` (menghapus semua data lama).
+macOS: `SERIAL_PORT=/dev/cu.usbmodemXXXX npm start`. Jika `HTTP_PORT` bukan 80, tambahkan `API_URL=http://localhost:8080`. Daftar port: `npm run ports`.
 
 ## Troubleshooting
 
-| Masalah | Penyebab / solusi |
-|---------|-------------------|
-| `Arduino tidak ditemukan` | Cek kabel USB (harus kabel data), jalankan `npm run ports`, set `SERIAL_PORT` |
-| `Access denied` / `Resource busy` | Serial Monitor Arduino IDE masih terbuka, tutup dulu |
-| `Permission denied` (Linux) | `sudo usermod -aG dialout $USER`, lalu logout dan login lagi |
-| Serial Monitor menampilkan `# ERROR: gagal membaca DHT11` | Cek kabel, pin data harus D2, cek urutan pin VCC/GND modul |
-| Karakter acak di Serial Monitor | Baud rate harus 9600 |
-| `gagal mengirim ke backend` | `docker compose ps`, pastikan `API_URL` sesuai port Nginx |
-| Nilai tampak kasar | Normal: DHT11 akurasi suhu +-2 C (0-50 C), kelembapan +-5 % (20-90 %), resolusi 1 satuan |
+| Masalah | Solusi |
+|---------|--------|
+| `error gathering device information ... no such file` | Arduino belum tercolok atau `ARDUINO_DEVICE` salah |
+| `Access denied` / `Resource busy` | Serial Monitor Arduino IDE masih terbuka |
+| Log `tidak ada data dari Arduino` | Baud rate harus 9600, cek sketch sudah ter-upload |
+| Serial Monitor: `# ERROR: gagal membaca DHT11` | Cek kabel, pin DATA = D2, urutan VCC/GND |
+| Kartu `sensor-*` lama berstatus Stale | Data simulator lama; `docker compose down -v` (menghapus semua data) |
+| Akurasi | DHT11: suhu +-2 C (0-50 C), kelembapan +-5 % (20-90 %) |

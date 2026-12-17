@@ -47,6 +47,13 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_in_env}
       POSTGRES_DB: ${POSTGRES_DB:-sensors}
       RETENTION_HOURS: ${RETENTION_HOURS:-24}
+      # Optional Firebase mirror (see docs/FIREBASE.md); disabled while FIREBASE_DB_URL is empty.
+      FIREBASE_DB_URL: ${FIREBASE_DB_URL:-}
+      FIREBASE_DEVICES: ${FIREBASE_DEVICES:-arduino-dht11}
+      FIREBASE_MIN_INTERVAL_S: ${FIREBASE_MIN_INTERVAL_S:-5}
+    volumes:
+      # Service-account key lives in ./secrets/firebase-key.json (git-ignored).
+      - ./secrets:/run/secrets:ro
     depends_on:
       db:
         condition: service_healthy
@@ -72,7 +79,7 @@ services:
   # --------------------------------------------------------------------------
   simulator:
     # Opt-in: hanya jalan dengan `docker compose --profile simulator up`.
-    # Mode Arduino memakai ./bridge (berjalan di komputer, bukan di Docker).
+    # Untuk data nyata dari Arduino gunakan service `arduino-bridge` di bawah.
     profiles: ["simulator"]
     build:
       context: ./simulator
@@ -83,6 +90,41 @@ services:
       API_URL: http://backend:3000
       MIN_INTERVAL_MS: ${SIM_MIN_INTERVAL_MS:-3000}
       MAX_INTERVAL_MS: ${SIM_MAX_INTERVAL_MS:-5000}
+    depends_on:
+      backend:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - edge_net
+
+  # --------------------------------------------------------------------------
+  # Arduino bridge - reads the DHT11 readings from the USB serial port
+  # Opt-in: docker compose --profile arduino up --build -d
+  # Needs the Arduino plugged in (Linux / Raspberry Pi). Docker Desktop on
+  # Windows/macOS cannot pass USB devices to containers - see docs/ARDUINO-DHT11.md.
+  # --------------------------------------------------------------------------
+  arduino-bridge:
+    profiles: ["arduino"]
+    build:
+      context: ./bridge
+    image: iot-sensor-hub/arduino-bridge:1.0
+    init: true
+    restart: unless-stopped
+    environment:
+      SERIAL_PORT: /dev/ttyACM0
+      API_URL: http://backend:3000
+      DEVICE_ID: ${DEVICE_ID:-arduino-dht11}
+      BAUD_RATE: ${BAUD_RATE:-9600}
+    devices:
+      # host device (left) -> always /dev/ttyACM0 inside the container (right).
+      # Clone boards (CH340) usually appear as /dev/ttyUSB0 -> set ARDUINO_DEVICE in .env.
+      - "${ARDUINO_DEVICE:-/dev/ttyACM0}:/dev/ttyACM0"
+    group_add:
+      - dialout       # lets the unprivileged "node" user open the serial device
     depends_on:
       backend:
         condition: service_healthy

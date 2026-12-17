@@ -1,0 +1,4 @@
+node_modules
+bridge.test.js
+Dockerfile
+.dockerignore
